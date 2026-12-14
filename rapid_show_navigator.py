@@ -46,7 +46,7 @@ DEFAULT_PREFS: dict = {
         "go_back": {
             "description": "Go back one page",
             "category": "Global Navigation",
-            "keys": ["c-b", "c-]"],
+            "keys": ["c-b", "c-]", "L"],
         },
         "go_forward": {
             "description": "Go forward one page",
