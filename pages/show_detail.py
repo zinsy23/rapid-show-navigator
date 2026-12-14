@@ -39,6 +39,13 @@ class ShowDetailPage(Page):
             lines.append(("class:list.empty", "    No cast data.\n"))
         return lines
 
+    def handle_open_episodes(self, nav):
+        from pages.episode_picker import EpisodePickerPage
+        nav.push_page(
+            EpisodePickerPage(nav.conn, self.series_id, self.name),
+            label=f"{self.name} — Episodes",
+        )
+
     def get_status_items(self):
         return [
             ("Ctrl+E", "Episodes"),

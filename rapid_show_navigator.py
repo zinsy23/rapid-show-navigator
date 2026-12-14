@@ -89,6 +89,16 @@ DEFAULT_PREFS: dict = {
             "category": "List Navigation",
             "keys": ["escape"],
         },
+        "open_episodes": {
+            "description": "Open episode list for current show/actor context",
+            "category": "Page Actions",
+            "keys": ["c-e"],
+        },
+        "open_collab": {
+            "description": "Open collab (shared actors/shows) for current context",
+            "category": "Page Actions",
+            "keys": ["c-x"],
+        },
     },
 }
 
@@ -561,6 +571,20 @@ class Navigator:
         def _select(event):
             self._handle_select()
         bind("select", _select)
+
+        def _open_episodes(event):
+            page = self._current_page
+            if hasattr(page, 'handle_open_episodes'):
+                page.handle_open_episodes(self)
+            event.app.invalidate()
+        bind("open_episodes", _open_episodes)
+
+        def _open_collab(event):
+            page = self._current_page
+            if hasattr(page, 'handle_open_collab'):
+                page.handle_open_collab(self)
+            event.app.invalidate()
+        bind("open_collab", _open_collab)
 
         @kb.add("backspace")
         def _bs(event):
