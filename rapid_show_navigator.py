@@ -118,6 +118,11 @@ DEFAULT_PREFS: dict = {
             "category": "Page Actions",
             "keys": ["c-x"],
         },
+        "open_web": {
+            "description": "Open current item in web browser",
+            "category": "Page Actions",
+            "keys": ["c-p"],
+        },
     },
 }
 
@@ -169,7 +174,7 @@ def _key_to_label(key: str) -> str:
         "c-]": "Ctrl+]", "c-f": "Ctrl+F",
         "c-q": "Ctrl+Q", "c-e": "Ctrl+E",
         "c-x": "Ctrl+X", "c-d": "Ctrl+D",
-        "c-u": "Ctrl+U",
+        "c-u": "Ctrl+U", "c-p": "Ctrl+P",
         "enter": "Enter", "escape": "Esc",
         "backspace": "Bksp", "home": "Home", "end": "End",
         "up": "↑", "down": "↓",
@@ -739,6 +744,13 @@ class Navigator:
                 page.handle_open_collab(self)
             event.app.invalidate()
         bind("open_collab", _open_collab)
+
+        def _open_web(event):
+            page = self._current_page
+            if hasattr(page, 'handle_open_web'):
+                page.handle_open_web(self)
+            event.app.invalidate()
+        bind("open_web", _open_web)
 
         @kb.add("backspace")
         def _bs(event):

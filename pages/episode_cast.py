@@ -83,8 +83,17 @@ class EpisodeCastPage(FuzzyListPage):
             y += 1
         return Point(x=0, y=y)
 
+    def handle_open_web(self, nav):
+        import webbrowser, urllib.parse
+        item = self.selected_item()
+        if item:
+            actor = item.get("label", "").split("  as  ")[0].strip()
+            query = urllib.parse.quote(actor)
+            webbrowser.open(f"https://www.themoviedb.org/search/person?query={query}")
+
     def get_status_items(self, prefs):
         return [
             (label_for(prefs, "select"), "Actor detail"),
+            (label_for(prefs, "open_web"), "TMDB"),
             (label_for(prefs, "quit"), "Quit"),
         ]

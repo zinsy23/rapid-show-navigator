@@ -58,6 +58,11 @@ class ActorDetailPage(FuzzyListPage):
                     self.cursor = i
                     break
 
+    def handle_open_web(self, nav):
+        import webbrowser, urllib.parse
+        query = urllib.parse.quote(self.actor_name)
+        webbrowser.open(f"https://www.themoviedb.org/search/person?query={query}")
+
     def handle_open_collab(self, nav):
         from pages.actor_picker import ActorPickerPage
 
@@ -94,5 +99,6 @@ class ActorDetailPage(FuzzyListPage):
         return [
             (label_for(prefs, "select"), "Episodes in show"),
             (label_for(prefs, "open_collab"), "Compare actors"),
+            (label_for(prefs, "open_web"), "TMDB"),
             (label_for(prefs, "quit"), "Quit"),
         ]
