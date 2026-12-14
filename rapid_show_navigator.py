@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Optional
 
 from prompt_toolkit import Application
-from prompt_toolkit.formatted_text import HTML
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout.containers import HSplit, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
@@ -347,7 +346,6 @@ class Navigator:
             layout=self._layout,
             key_bindings=self._kb,
             style=APP_STYLE,
-            mouse_support=True,
             full_screen=True,
         )
 
@@ -356,29 +354,40 @@ class Navigator:
     # ------------------------------------------------------------------
 
     def _build_layout(self):
+        self._body_control = FormattedTextControl(
+            lambda: self._get_body_text(),
+            focusable=True,
+            show_cursor=False,
+        )
         self._layout = Layout(
             HSplit([
                 Window(
-                    content=FormattedTextControl(self._get_header_text),
+                    content=FormattedTextControl(
+                        lambda: self._get_header_text(), show_cursor=False
+                    ),
                     height=1,
                     style="class:header",
                 ),
                 Window(height=1, char="─", style="class:separator"),
                 Window(
-                    content=FormattedTextControl(self._get_body_text),
-                    wrap_lines=False,
+                    content=self._body_control,
                 ),
                 Window(
-                    content=FormattedTextControl(self._get_filter_text),
+                    content=FormattedTextControl(
+                        lambda: self._get_filter_text(), show_cursor=False
+                    ),
                     height=1,
                     style="class:filter",
                 ),
                 Window(
-                    content=FormattedTextControl(self._get_status_text),
+                    content=FormattedTextControl(
+                        lambda: self._get_status_text(), show_cursor=False
+                    ),
                     height=1,
                     style="class:status",
                 ),
-            ])
+            ]),
+            focused_element=self._body_control,
         )
 
     def _get_header_text(self):
@@ -392,15 +401,15 @@ class Navigator:
 
     def _get_body_text(self):
         page = self._current_page
-        if isinstance(page, FuzzyListPage):
+        if hasattr(page, 'get_list_lines'):
             return page.get_list_lines()
-        if isinstance(page, HomePage):
+        if hasattr(page, 'get_body_lines'):
             return page.get_body_lines()
         return []
 
     def _get_filter_text(self):
         page = self._current_page
-        if isinstance(page, FuzzyListPage):
+        if hasattr(page, 'get_list_lines'):
             return page.get_filter_line()
         return [("class:filter.hint", "")]
 
@@ -424,28 +433,37 @@ class Navigator:
     # Page stack
     # ------------------------------------------------------------------
 
+    def _navigate(self):
+        """Call after any page change to trigger a redraw."""
+        if hasattr(self, 'app'):
+            self.app.invalidate()
+
     def push_page(self, page: Page, label: Optional[str] = None):
         self.page_stack.append(self._current_page)
         self.forward_stack.clear()
         self._current_page = page
         if label:
             self.history_labels.append(label)
+        self._navigate()
 
     def go_back(self):
         if self.page_stack:
             self.forward_stack.append(self._current_page)
             self._current_page = self.page_stack.pop()
+            self._navigate()
 
     def go_forward(self):
         if self.forward_stack:
             self.page_stack.append(self._current_page)
             self._current_page = self.forward_stack.pop()
+            self._navigate()
 
     def go_home(self):
         if self._current_page is not self.home:
             self.page_stack.append(self._current_page)
             self.forward_stack.clear()
             self._current_page = self.home
+            self._navigate()
 
     # ------------------------------------------------------------------
     # Key bindings — driven by prefs
@@ -485,27 +503,31 @@ class Navigator:
 
         def _escape(event):
             self._handle_escape_or_back()
+            event.app.invalidate()
         bind("escape", _escape)
 
         def _down(event):
             self._last_key = ""
             page = self._current_page
-            if isinstance(page, FuzzyListPage):
+            if hasattr(page, 'get_list_lines'):
                 page.move_down()
+            event.app.invalidate()
         bind("scroll_down", _down)
 
         def _up(event):
             self._last_key = ""
             page = self._current_page
-            if isinstance(page, FuzzyListPage):
+            if hasattr(page, 'get_list_lines'):
                 page.move_up()
+            event.app.invalidate()
         bind("scroll_up", _up)
 
         def _jump_bottom(event):
             self._last_key = ""
             page = self._current_page
-            if isinstance(page, FuzzyListPage):
+            if hasattr(page, 'get_list_lines'):
                 page.jump_bottom()
+            event.app.invalidate()
         bind("jump_bottom", _jump_bottom)
 
         # jump_top: single-char key becomes a double-tap prefix; others bind directly
@@ -515,18 +537,19 @@ class Navigator:
         def _jump_top_direct(event):
             self._last_key = ""
             page = self._current_page
-            if isinstance(page, FuzzyListPage):
+            if hasattr(page, 'get_list_lines'):
                 page.jump_top()
+            event.app.invalidate()
 
         def _prefix_tap(event):
             if self._last_key == prefix:
-                # Second tap — jump to top
                 self._last_key = ""
                 page = self._current_page
-                if isinstance(page, FuzzyListPage):
+                if hasattr(page, 'get_list_lines'):
                     page.jump_top()
             else:
                 self._last_key = prefix
+            event.app.invalidate()
 
         for key in top_keys:
             if key == prefix:
@@ -541,8 +564,9 @@ class Navigator:
         @kb.add("backspace")
         def _bs(event):
             page = self._current_page
-            if isinstance(page, FuzzyListPage):
+            if hasattr(page, 'get_list_lines'):
                 page._backspace()
+            event.app.invalidate()
 
         # Printable chars → filter (excluding single-key nav bindings)
         nav = self._nav_singles
@@ -558,8 +582,9 @@ class Navigator:
             def make_handler(c):
                 def handler(event):
                     page = self._current_page
-                    if isinstance(page, FuzzyListPage):
+                    if hasattr(page, 'get_list_lines'):
                         page._add_char(c)
+                    event.app.invalidate()
                 return handler
             kb.add(char)(make_handler(char))
 
@@ -571,14 +596,14 @@ class Navigator:
 
     def _handle_escape_or_back(self):
         page = self._current_page
-        if isinstance(page, FuzzyListPage) and page.filter_text:
+        if hasattr(page, 'get_list_lines') and page.filter_text:
             page._clear_filter()
         else:
             self.go_back()
 
     def _handle_select(self):
         page = self._current_page
-        if isinstance(page, FuzzyListPage):
+        if hasattr(page, 'get_list_lines'):
             item = page.selected_item()
             if item and "on_select" in item:
                 item["on_select"](self)
