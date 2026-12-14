@@ -103,6 +103,11 @@ DEFAULT_PREFS: dict = {
             "category": "List Navigation",
             "keys": ["escape"],
         },
+        "enter_filter": {
+            "description": "Enter filter mode",
+            "category": "List Navigation",
+            "keys": ["/", "i"],
+        },
         "open_episodes": {
             "description": "Open episode list for current show/actor context",
             "category": "Page Actions",
@@ -717,12 +722,12 @@ class Navigator:
                 page._backspace()
             event.app.invalidate()
 
-        @kb.add("/")
-        def _slash(event):
+        def _enter_filter(event):
             page = self._current_page
             if hasattr(page, 'filter_mode'):
                 page._enter_filter_mode()
             event.app.invalidate()
+        bind("enter_filter", _enter_filter)
 
         # Printable chars → filter only when in filter mode
         # Nav single-char keys are handled above with mode awareness; skip them here
