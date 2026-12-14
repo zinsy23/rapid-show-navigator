@@ -50,6 +50,13 @@ class EpisodeDetailPage(Page):
             lines.append(("class:list.empty", "    No summary available.\n"))
         return lines
 
+    def handle_open_actors(self, nav):
+        from pages.episode_cast import EpisodeCastPage
+        nav.push_page(
+            EpisodeCastPage(nav.conn, self.series_id, self.season, self.episode, self.show_name),
+            label=f"{self.code} Cast",
+        )
+
     def get_status_items(self):
         return [
             ("Ctrl+A", "Cast"),

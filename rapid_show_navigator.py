@@ -497,7 +497,12 @@ class Navigator:
         bind("open_show_picker", _open_shows)
 
         def _open_actors(event):
-            self._open_actor_picker(show_context=None)
+            page = self._current_page
+            if hasattr(page, 'handle_open_actors'):
+                page.handle_open_actors(self)
+            else:
+                self._open_actor_picker(show_context=None)
+            event.app.invalidate()
         bind("open_actor_picker", _open_actors)
 
         def _home(event):
