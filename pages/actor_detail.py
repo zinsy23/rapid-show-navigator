@@ -58,6 +58,31 @@ class ActorDetailPage(FuzzyListPage):
                     self.cursor = i
                     break
 
+    def handle_open_collab(self, nav):
+        from pages.actor_picker import ActorPickerPage
+
+        origin_id = self.person_id
+        origin_name = self.actor_name
+
+        class CollabActorPicker(ActorPickerPage):
+            def __init__(self, conn):
+                super().__init__(conn, show_context=None)
+                self.title = f"Pick second actor to compare with {origin_name}"
+                for item in self.items:
+                    pid = item.get("person_id")
+                    aname = item.get("actor", "")
+                    def make_select(b_id, b_name):
+                        def on_select(nav2):
+                            from pages.collab_actors import CollabActorsPage
+                            nav2.push_page(
+                                CollabActorsPage(nav2.conn, origin_id, origin_name, b_id, b_name),
+                                label=f"{origin_name} × {b_name}",
+                            )
+                        return on_select
+                    item["on_select"] = make_select(pid, aname)
+
+        nav.push_page(CollabActorPicker(nav.conn), label=f"Compare with {self.actor_name}")
+
     def auto_redirect(self, nav):
         """If only one show, jump straight to episodes."""
         if len(self.items) == 1:
@@ -68,5 +93,6 @@ class ActorDetailPage(FuzzyListPage):
     def get_status_items(self, prefs):
         return [
             (label_for(prefs, "select"), "Episodes in show"),
+            (label_for(prefs, "open_collab"), "Compare actors"),
             (label_for(prefs, "quit"), "Quit"),
         ]

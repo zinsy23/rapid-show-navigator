@@ -197,6 +197,24 @@ def get_cast_by_person_id(conn: sqlite3.Connection,
     ).fetchall()
 
 
+def cross_actor_shared_shows(conn: sqlite3.Connection,
+                              person_id_a: int, person_id_b: int) -> list[sqlite3.Row]:
+    """Shows where both actors appear, with each actor's character and episode count."""
+    return conn.execute(
+        """
+        SELECT s.name AS show_name, s.series_id,
+               a.character_name AS char_a, a.episode_count AS eps_a,
+               b.character_name AS char_b, b.episode_count AS eps_b
+        FROM cast a
+        JOIN cast b ON a.series_id = b.series_id
+        JOIN shows s ON a.series_id = s.series_id
+        WHERE a.person_id=? AND b.person_id=?
+        ORDER BY (a.episode_count + b.episode_count) DESC
+        """,
+        (person_id_a, person_id_b)
+    ).fetchall()
+
+
 def cross_show_shared_actors(conn: sqlite3.Connection,
                               series_id_a: int, series_id_b: int) -> list[sqlite3.Row]:
     """Actors who appear in both indexed shows."""
