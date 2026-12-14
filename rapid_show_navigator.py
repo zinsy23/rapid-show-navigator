@@ -173,7 +173,7 @@ def _key_to_label(key: str) -> str:
         "enter": "Enter", "escape": "Esc",
         "backspace": "Bksp", "home": "Home", "end": "End",
         "up": "↑", "down": "↓",
-        "/": "/ (slash)",
+        "/": "/",
     }
     if key in _map:
         return _map[key]
@@ -353,7 +353,7 @@ class HomePage(Page):
         nav_label = f"{down_keys[0]} / {up_keys[0]}" if down_keys and up_keys else "j / k"
 
         filter_keys = keys_for(p, "enter_filter")
-        filter_label = label_for(p, "enter_filter") if filter_keys else "/"
+        filter_label = _key_to_label(filter_keys[0]) if filter_keys else "/"
         half_down = label_for(p, "half_page_down")
         half_up = label_for(p, "half_page_up")
 
@@ -750,7 +750,12 @@ class Navigator:
         def _enter_filter(event):
             page = self._current_page
             if hasattr(page, 'filter_mode'):
-                page._enter_filter_mode()
+                if page.filter_mode:
+                    key = event.key_sequence[-1].key
+                    if len(key) == 1:
+                        page._add_char(key)
+                else:
+                    page._enter_filter_mode()
             event.app.invalidate()
         bind("enter_filter", _enter_filter)
 
