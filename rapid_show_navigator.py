@@ -159,6 +159,13 @@ def _key_to_label(key: str) -> str:
 
 import db
 
+
+def _fuzzy_match(query: str, text: str) -> bool:
+    """True if all query chars appear in text in order (case already lowered)."""
+    it = iter(text)
+    return all(c in it for c in query)
+
+
 # ---------------------------------------------------------------------------
 # Page base classes
 # ---------------------------------------------------------------------------
@@ -181,6 +188,7 @@ class FuzzyListPage(Page):
         self.filtered: list[dict] = []
         self.cursor: int = 0
         self.filter_text: str = ""
+        self.filter_mode: bool = False
 
     def set_items(self, items: list[dict]):
         self.items = items
@@ -193,7 +201,7 @@ class FuzzyListPage(Page):
         else:
             self.filtered = [
                 it for it in self.items
-                if q in it.get("search", it.get("label", "")).lower()
+                if _fuzzy_match(q, it.get("search", it.get("label", "")).lower())
             ]
         self.cursor = min(self.cursor, max(0, len(self.filtered) - 1))
 
@@ -207,7 +215,21 @@ class FuzzyListPage(Page):
 
     def _clear_filter(self):
         self.filter_text = ""
+        self.filter_mode = False
         self._apply_filter()
+
+    def _enter_filter_mode(self):
+        self.filter_mode = True
+
+    def handle_escape(self, nav) -> bool:
+        """Returns True if escape was consumed, False if nav should go back."""
+        if self.filter_mode:
+            self.filter_mode = False  # exit filter mode, keep filter text
+            return True
+        if self.filter_text:
+            self._clear_filter()  # clear filter, back to full list
+            return True
+        return False
 
     def move_down(self):
         if self.filtered:
@@ -242,16 +264,21 @@ class FuzzyListPage(Page):
 
     def get_filter_line(self) -> list[tuple[str, str]]:
         count = f"{len(self.filtered)}/{len(self.items)}"
-        if self.filter_text:
+        if self.filter_mode:
             return [
-                ("class:filter.prompt", " > "),
+                ("class:filter.prompt", " / "),
                 ("class:filter.text", self.filter_text),
                 ("class:filter.cursor", "█"),
                 ("class:filter.count", f"  {count}"),
             ]
+        if self.filter_text:
+            return [
+                ("class:filter.prompt", " / "),
+                ("class:filter.text", self.filter_text),
+                ("class:filter.count", f"  {count}"),
+            ]
         return [
-            ("class:filter.prompt", " > "),
-            ("class:filter.hint", "(type to filter)"),
+            ("class:filter.hint", " / to filter"),
             ("class:filter.count", f"  {count}"),
         ]
 
@@ -343,12 +370,6 @@ class Navigator:
             (k for k in top_keys if len(k) == 1), None
         )
         self._last_key: str = ""
-
-        # All single-character keys bound to any action — excluded from filter input
-        nav_singles = set()
-        for action in prefs["keyboard_shortcuts"]:
-            nav_singles.update(k for k in keys_for(prefs, action) if len(k) == 1)
-        self._nav_singles = nav_singles
 
         self._build_layout()
         self._build_keybindings()
@@ -492,6 +513,15 @@ class Navigator:
             event.app.exit()
         bind("quit", _quit)
 
+        @kb.add("c-c")
+        def _force_quit(event):
+            page = self._current_page
+            if hasattr(page, 'filter_mode') and page.filter_mode:
+                page.filter_mode = False
+            else:
+                event.app.exit()
+            event.app.invalidate()
+
         def _open_shows(event):
             self._open_show_picker()
         bind("open_show_picker", _open_shows)
@@ -522,27 +552,42 @@ class Navigator:
             event.app.invalidate()
         bind("escape", _escape)
 
+        def _in_filter(page) -> bool:
+            return hasattr(page, 'filter_mode') and page.filter_mode
+
         def _down(event):
-            self._last_key = ""
             page = self._current_page
-            if hasattr(page, 'get_list_lines'):
-                page.move_down()
+            key = event.key_sequence[-1].key
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+            else:
+                self._last_key = ""
+                if hasattr(page, 'get_list_lines'):
+                    page.move_down()
             event.app.invalidate()
         bind("scroll_down", _down)
 
         def _up(event):
-            self._last_key = ""
             page = self._current_page
-            if hasattr(page, 'get_list_lines'):
-                page.move_up()
+            key = event.key_sequence[-1].key
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+            else:
+                self._last_key = ""
+                if hasattr(page, 'get_list_lines'):
+                    page.move_up()
             event.app.invalidate()
         bind("scroll_up", _up)
 
         def _jump_bottom(event):
-            self._last_key = ""
             page = self._current_page
-            if hasattr(page, 'get_list_lines'):
-                page.jump_bottom()
+            key = event.key_sequence[-1].key
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+            else:
+                self._last_key = ""
+                if hasattr(page, 'get_list_lines'):
+                    page.jump_bottom()
             event.app.invalidate()
         bind("jump_bottom", _jump_bottom)
 
@@ -558,9 +603,11 @@ class Navigator:
             event.app.invalidate()
 
         def _prefix_tap(event):
-            if self._last_key == prefix:
+            page = self._current_page
+            if _in_filter(page):
+                page._add_char(prefix)
+            elif self._last_key == prefix:
                 self._last_key = ""
-                page = self._current_page
                 if hasattr(page, 'get_list_lines'):
                     page.jump_top()
             else:
@@ -594,25 +641,35 @@ class Navigator:
         @kb.add("backspace")
         def _bs(event):
             page = self._current_page
-            if hasattr(page, 'get_list_lines'):
+            if hasattr(page, 'filter_mode') and page.filter_mode:
                 page._backspace()
             event.app.invalidate()
 
-        # Printable chars → filter (excluding single-key nav bindings)
-        nav = self._nav_singles
+        @kb.add("/")
+        def _slash(event):
+            page = self._current_page
+            if hasattr(page, 'filter_mode'):
+                page._enter_filter_mode()
+            event.app.invalidate()
+
+        # Printable chars → filter only when in filter mode
+        # Nav single-char keys are handled above with mode awareness; skip them here
+        nav_singles = set()
+        for action in p["keyboard_shortcuts"]:
+            nav_singles.update(k for k in keys_for(p, action) if len(k) == 1)
+
         for char in (
             "abcdefghijklmnopqrstuvwxyz"
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
             "0123456789"
             " .,'-:!?"
         ):
-            if char in nav:
+            if char in nav_singles:
                 continue
-
             def make_handler(c):
                 def handler(event):
                     page = self._current_page
-                    if hasattr(page, 'get_list_lines'):
+                    if hasattr(page, 'filter_mode') and page.filter_mode:
                         page._add_char(c)
                     event.app.invalidate()
                 return handler
@@ -626,10 +683,9 @@ class Navigator:
 
     def _handle_escape_or_back(self):
         page = self._current_page
-        if hasattr(page, 'get_list_lines') and page.filter_text:
-            page._clear_filter()
-        else:
-            self.go_back()
+        if hasattr(page, 'handle_escape') and page.handle_escape(self):
+            return
+        self.go_back()
 
     def _handle_select(self):
         page = self._current_page
