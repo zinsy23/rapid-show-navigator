@@ -22,7 +22,21 @@ class ActorEpisodesPage(FuzzyListPage):
             code = f"S{r['season']:02d}E{r['episode']:02d}"
             title = r["title"] or ""
             label = f"{code}  {title}"
-            items.append({"label": label, "search": f"{code} {title}"})
+
+            def make_select(s, ep, c):
+                def on_select(nav):
+                    from pages.episode_detail import EpisodeDetailPage
+                    nav.push_page(
+                        EpisodeDetailPage(nav.conn, series_id, s, ep, show_name),
+                        label=f"{show_name} — {c}",
+                    )
+                return on_select
+
+            items.append({
+                "label": label,
+                "search": f"{code} {title}",
+                "on_select": make_select(r["season"], r["episode"], code),
+            })
         self.set_items(items)
 
     def handle_open_actors(self, nav):
