@@ -27,6 +27,9 @@ DEFAULT_PREFS: dict = {
         # Path to the SQLite database
         "path": "",
     },
+    "ui": {
+        "scrolloff": 6,
+    },
     "keyboard_shortcuts": {
         "open_show_picker": {
             "description": "Open show fuzzy picker",
@@ -157,7 +160,10 @@ def _key_to_label(key: str) -> str:
     return _map.get(key, key)
 
 
+import shutil
 import db
+
+SCROLLOFF: int = DEFAULT_PREFS["ui"]["scrolloff"]  # overridden from prefs at startup
 
 
 def _fuzzy_match(query: str, text: str) -> bool:
@@ -189,6 +195,7 @@ class FuzzyListPage(Page):
         self.cursor: int = 0
         self.filter_text: str = ""
         self.filter_mode: bool = False
+        self.scroll_offset: int = 0
 
     def set_items(self, items: list[dict]):
         self.items = items
@@ -204,6 +211,7 @@ class FuzzyListPage(Page):
                 if _fuzzy_match(q, it.get("search", it.get("label", "")).lower())
             ]
         self.cursor = min(self.cursor, max(0, len(self.filtered) - 1))
+        self._clamp_scroll()
 
     def _add_char(self, char: str):
         self.filter_text += char
@@ -231,19 +239,36 @@ class FuzzyListPage(Page):
             return True
         return False
 
+    def _clamp_scroll(self, scrolloff: Optional[int] = None):
+        if scrolloff is None:
+            scrolloff = SCROLLOFF
+        h = max(shutil.get_terminal_size().lines - 4, 4)
+        scrolloff = min(scrolloff, h // 2)
+        if self.cursor < self.scroll_offset + scrolloff:
+            self.scroll_offset = max(0, self.cursor - scrolloff)
+        elif self.cursor >= self.scroll_offset + h - scrolloff:
+            self.scroll_offset = min(
+                max(0, len(self.filtered) - h),
+                self.cursor - h + scrolloff + 1,
+            )
+
     def move_down(self):
         if self.filtered:
             self.cursor = min(self.cursor + 1, len(self.filtered) - 1)
+            self._clamp_scroll()
 
     def move_up(self):
         if self.filtered:
             self.cursor = max(self.cursor - 1, 0)
+            self._clamp_scroll()
 
     def jump_top(self):
         self.cursor = 0
+        self._clamp_scroll()
 
     def jump_bottom(self):
         self.cursor = max(0, len(self.filtered) - 1)
+        self._clamp_scroll()
 
     def selected_item(self) -> Optional[dict]:
         if self.filtered and 0 <= self.cursor < len(self.filtered):
@@ -251,15 +276,18 @@ class FuzzyListPage(Page):
         return None
 
     def get_list_lines(self) -> list[tuple[str, str]]:
+        if not self.filtered:
+            return [("class:list.empty", "    (no matches)\n")]
+        h = max(shutil.get_terminal_size().lines - 4, 4)
+        visible = self.filtered[self.scroll_offset:self.scroll_offset + h]
         lines = []
-        for i, item in enumerate(self.filtered):
+        for i, item in enumerate(visible):
+            abs_i = i + self.scroll_offset
             label = item.get("label", "")
-            if i == self.cursor:
+            if abs_i == self.cursor:
                 lines.append(("class:list.selected", f" ▶  {label}\n"))
             else:
                 lines.append(("class:list.item", f"    {label}\n"))
-        if not self.filtered:
-            lines.append(("class:list.empty", "    (no matches)\n"))
         return lines
 
     def get_filter_line(self) -> list[tuple[str, str]]:
@@ -757,6 +785,9 @@ def main():
         sys.exit(1)
 
     db.DB_PATH = Path(db_path)
+
+    global SCROLLOFF
+    SCROLLOFF = prefs.get("ui", {}).get("scrolloff", DEFAULT_PREFS["ui"]["scrolloff"])
 
     nav = Navigator(prefs)
     nav.run()
