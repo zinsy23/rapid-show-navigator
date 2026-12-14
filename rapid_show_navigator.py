@@ -50,12 +50,12 @@ DEFAULT_PREFS: dict = {
         "go_back": {
             "description": "Go back one page",
             "category": "Global Navigation",
-            "keys": ["c-b", "c-]", "L"],
+            "keys": ["c-b", "c-]", "H"],
         },
         "go_forward": {
             "description": "Go forward one page",
             "category": "Global Navigation",
-            "keys": ["c-f"],
+            "keys": ["c-f", "L"],
         },
         "quit": {
             "description": "Quit application",
@@ -588,6 +588,7 @@ class Navigator:
 
         def _back(event):
             self._handle_escape_or_back()
+            event.app.invalidate()
         bind("go_back", _back)
 
         def _fwd(event):
