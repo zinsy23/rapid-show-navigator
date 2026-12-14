@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from prompt_toolkit import Application
+from prompt_toolkit.cursor_shapes import CursorShape
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout.containers import HSplit, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
@@ -18,7 +19,7 @@ from prompt_toolkit.styles import Style
 # Prefs — loaded before anything else so db import path is configurable
 # ---------------------------------------------------------------------------
 
-PREFS_DIR = Path.home() / ".config" / "rapid-show-navigator"
+PREFS_DIR = Path(__file__).parent
 PREFS_FILE = PREFS_DIR / "prefs.json"
 
 DEFAULT_PREFS: dict = {
@@ -114,7 +115,6 @@ def load_prefs() -> dict:
 
 
 def save_default_prefs():
-    PREFS_DIR.mkdir(parents=True, exist_ok=True)
     if not PREFS_FILE.exists():
         with open(PREFS_FILE, "w") as f:
             json.dump(DEFAULT_PREFS, f, indent=2)
@@ -346,6 +346,7 @@ class Navigator:
             layout=self._layout,
             key_bindings=self._kb,
             style=APP_STYLE,
+            cursor=CursorShape._NEVER_CHANGE,
             full_screen=True,
         )
 
