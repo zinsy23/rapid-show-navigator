@@ -349,6 +349,9 @@ class Navigator:
             cursor=CursorShape._NEVER_CHANGE,
             full_screen=True,
         )
+        output = self.app.output
+        output.set_cursor_shape = lambda _: None
+        output.reset_cursor_shape = lambda: None
 
     # ------------------------------------------------------------------
     # Layout
