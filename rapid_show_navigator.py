@@ -13,6 +13,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout.containers import HSplit, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.layout.layout import Layout
+from prompt_toolkit.layout.containers import ScrollOffsets
 from prompt_toolkit.styles import Style
 
 # ---------------------------------------------------------------------------
@@ -70,6 +71,16 @@ DEFAULT_PREFS: dict = {
             "description": "Move cursor up",
             "category": "List Navigation",
             "keys": ["k", "up"],
+        },
+        "half_page_down": {
+            "description": "Move cursor half a page down",
+            "category": "List Navigation",
+            "keys": ["c-d"],
+        },
+        "half_page_up": {
+            "description": "Move cursor half a page up",
+            "category": "List Navigation",
+            "keys": ["c-u"],
         },
         # jump_top: the first single-character key here becomes the gg-prefix key
         "jump_top": {
@@ -195,7 +206,6 @@ class FuzzyListPage(Page):
         self.cursor: int = 0
         self.filter_text: str = ""
         self.filter_mode: bool = False
-        self.scroll_offset: int = 0
 
     def set_items(self, items: list[dict]):
         self.items = items
@@ -211,7 +221,6 @@ class FuzzyListPage(Page):
                 if _fuzzy_match(q, it.get("search", it.get("label", "")).lower())
             ]
         self.cursor = min(self.cursor, max(0, len(self.filtered) - 1))
-        self._clamp_scroll()
 
     def _add_char(self, char: str):
         self.filter_text += char
@@ -239,36 +248,29 @@ class FuzzyListPage(Page):
             return True
         return False
 
-    def _clamp_scroll(self, scrolloff: Optional[int] = None):
-        if scrolloff is None:
-            scrolloff = SCROLLOFF
-        h = max(shutil.get_terminal_size().lines - 4, 4)
-        scrolloff = min(scrolloff, h // 2)
-        if self.cursor < self.scroll_offset + scrolloff:
-            self.scroll_offset = max(0, self.cursor - scrolloff)
-        elif self.cursor >= self.scroll_offset + h - scrolloff:
-            self.scroll_offset = min(
-                max(0, len(self.filtered) - h),
-                self.cursor - h + scrolloff + 1,
-            )
-
     def move_down(self):
         if self.filtered:
             self.cursor = min(self.cursor + 1, len(self.filtered) - 1)
-            self._clamp_scroll()
 
     def move_up(self):
         if self.filtered:
             self.cursor = max(self.cursor - 1, 0)
-            self._clamp_scroll()
+
+    def half_page_down(self):
+        if self.filtered:
+            h = max(shutil.get_terminal_size().lines - 4, 4)
+            self.cursor = min(self.cursor + h // 2, len(self.filtered) - 1)
+
+    def half_page_up(self):
+        if self.filtered:
+            h = max(shutil.get_terminal_size().lines - 4, 4)
+            self.cursor = max(self.cursor - h // 2, 0)
 
     def jump_top(self):
         self.cursor = 0
-        self._clamp_scroll()
 
     def jump_bottom(self):
         self.cursor = max(0, len(self.filtered) - 1)
-        self._clamp_scroll()
 
     def selected_item(self) -> Optional[dict]:
         if self.filtered and 0 <= self.cursor < len(self.filtered):
@@ -278,17 +280,18 @@ class FuzzyListPage(Page):
     def get_list_lines(self) -> list[tuple[str, str]]:
         if not self.filtered:
             return [("class:list.empty", "    (no matches)\n")]
-        h = max(shutil.get_terminal_size().lines - 4, 4)
-        visible = self.filtered[self.scroll_offset:self.scroll_offset + h]
         lines = []
-        for i, item in enumerate(visible):
-            abs_i = i + self.scroll_offset
+        for i, item in enumerate(self.filtered):
             label = item.get("label", "")
-            if abs_i == self.cursor:
+            if i == self.cursor:
                 lines.append(("class:list.selected", f" ▶  {label}\n"))
             else:
                 lines.append(("class:list.item", f"    {label}\n"))
         return lines
+
+    def get_cursor_position(self):
+        from prompt_toolkit.data_structures import Point
+        return Point(x=0, y=self.cursor)
 
     def get_filter_line(self) -> list[tuple[str, str]]:
         count = f"{len(self.filtered)}/{len(self.items)}"
@@ -398,6 +401,7 @@ class Navigator:
             (k for k in top_keys if len(k) == 1), None
         )
         self._last_key: str = ""
+        self._scroll_override: Optional[int] = None
 
         self._build_layout()
         self._build_keybindings()
@@ -421,6 +425,7 @@ class Navigator:
             lambda: self._get_body_text(),
             focusable=True,
             show_cursor=False,
+            get_cursor_position=lambda: self._get_cursor_position(),
         )
         self._layout = Layout(
             HSplit([
@@ -434,6 +439,8 @@ class Navigator:
                 Window(height=1, char="─", style="class:separator"),
                 Window(
                     content=self._body_control,
+                    scroll_offsets=ScrollOffsets(top=SCROLLOFF, bottom=SCROLLOFF),
+                    get_vertical_scroll=lambda w: self._scroll_override if self._scroll_override is not None else w.vertical_scroll,
                 ),
                 Window(
                     content=FormattedTextControl(
@@ -452,6 +459,13 @@ class Navigator:
             ]),
             focused_element=self._body_control,
         )
+
+    def _get_cursor_position(self):
+        from prompt_toolkit.data_structures import Point
+        page = self._current_page
+        if hasattr(page, 'get_cursor_position'):
+            return page.get_cursor_position()
+        return Point(x=0, y=0)
 
     def _get_header_text(self):
         crumbs = ["Home"]
@@ -590,6 +604,7 @@ class Navigator:
                 page._add_char(key)
             else:
                 self._last_key = ""
+                self._scroll_override = None
                 if hasattr(page, 'get_list_lines'):
                     page.move_down()
             event.app.invalidate()
@@ -602,6 +617,7 @@ class Navigator:
                 page._add_char(key)
             else:
                 self._last_key = ""
+                self._scroll_override = None
                 if hasattr(page, 'get_list_lines'):
                     page.move_up()
             event.app.invalidate()
@@ -618,6 +634,30 @@ class Navigator:
                     page.jump_bottom()
             event.app.invalidate()
         bind("jump_bottom", _jump_bottom)
+
+        def _half_page_down(event):
+            page = self._current_page
+            if hasattr(page, 'half_page_down'):
+                h = max(shutil.get_terminal_size().lines - 4, 4)
+                step = h // 2
+                win = next((w for w in self._layout.find_all_windows() if w.content is self._body_control), None)
+                current_v = win.vertical_scroll if win else 0
+                page.half_page_down()
+                self._scroll_override = current_v + step
+            event.app.invalidate()
+        bind("half_page_down", _half_page_down)
+
+        def _half_page_up(event):
+            page = self._current_page
+            if hasattr(page, 'half_page_up'):
+                h = max(shutil.get_terminal_size().lines - 4, 4)
+                step = h // 2
+                win = next((w for w in self._layout.find_all_windows() if w.content is self._body_control), None)
+                current_v = win.vertical_scroll if win else 0
+                page.half_page_up()
+                self._scroll_override = max(0, current_v - step)
+            event.app.invalidate()
+        bind("half_page_up", _half_page_up)
 
         # jump_top: single-char key becomes a double-tap prefix; others bind directly
         top_keys = keys_for(p, "jump_top")
