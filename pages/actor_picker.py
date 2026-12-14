@@ -25,8 +25,9 @@ class ActorPickerPage(FuzzyListPage):
                 def make_select(person_id, actor_name):
                     def on_select(nav):
                         from pages.actor_detail import ActorDetailPage
-                        nav.push_page(ActorDetailPage(nav.conn, person_id, actor_name),
-                                      label=actor_name)
+                        page = ActorDetailPage(nav.conn, person_id, actor_name)
+                        if not page.auto_redirect(nav):
+                            nav.push_page(page, label=actor_name)
                     return on_select
                 items.append({
                     "label": label,
@@ -45,8 +46,9 @@ class ActorPickerPage(FuzzyListPage):
                 def make_select(person_id, actor_name):
                     def on_select(nav):
                         from pages.actor_detail import ActorDetailPage
-                        nav.push_page(ActorDetailPage(nav.conn, person_id, actor_name),
-                                      label=actor_name)
+                        page = ActorDetailPage(nav.conn, person_id, actor_name)
+                        if not page.auto_redirect(nav):
+                            nav.push_page(page, label=actor_name)
                     return on_select
                 items.append({
                     "label": r["actor_name"],
