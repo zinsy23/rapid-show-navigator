@@ -25,7 +25,7 @@ class EpisodePickerPage(FuzzyListPage):
             title = r["title"] or ""
             air = r["air_date"] or ""
             label = f"{code}  {title:<40}  {air}"
-            search = f"{code} {title} {air}"
+            search = f"{code} {title}"
 
             def make_select(season, episode):
                 def on_select(nav):
