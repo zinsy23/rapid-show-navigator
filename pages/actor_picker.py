@@ -24,10 +24,12 @@ class ActorPickerPage(FuzzyListPage):
                 label = f"{r['actor_name']:<30}  as  {char}" if char else r["actor_name"]
                 def make_select(person_id, actor_name):
                     def on_select(nav):
-                        from pages.actor_detail import ActorDetailPage
-                        page = ActorDetailPage(nav.conn, person_id, actor_name)
-                        if not page.auto_redirect(nav):
-                            nav.push_page(page, label=actor_name)
+                        from pages.actor_episodes import ActorEpisodesPage
+                        nav.push_page(
+                            ActorEpisodesPage(nav.conn, person_id, actor_name,
+                                              show_context["series_id"], show_context["name"]),
+                            label=f"{actor_name} — {show_context['name']}",
+                        )
                     return on_select
                 items.append({
                     "label": label,

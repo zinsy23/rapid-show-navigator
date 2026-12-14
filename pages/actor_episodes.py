@@ -11,8 +11,10 @@ class ActorEpisodesPage(FuzzyListPage):
                  actor_name: str, series_id: int, show_name: str):
         super().__init__()
         self.title = f"{actor_name} — {show_name}"
+        self.person_id = person_id
         self.actor_name = actor_name
         self.show_name = show_name
+        self.series_id = series_id
 
         rows = db.get_actor_episodes(conn, series_id, actor_name)
         items = []
@@ -23,5 +25,11 @@ class ActorEpisodesPage(FuzzyListPage):
             items.append({"label": label, "search": f"{code} {title}"})
         self.set_items(items)
 
+    def handle_open_actors(self, nav):
+        from pages.actor_detail import ActorDetailPage
+        page = ActorDetailPage(nav.conn, self.person_id, self.actor_name,
+                               origin_series_id=self.series_id)
+        nav.push_page(page, label=self.actor_name)
+
     def get_status_items(self):
-        return [("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]
+        return [("Ctrl+A", "Actor's shows"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]

@@ -39,6 +39,13 @@ class ShowDetailPage(Page):
             lines.append(("class:list.empty", "    No cast data.\n"))
         return lines
 
+    def handle_open_actors(self, nav):
+        from pages.actor_picker import ActorPickerPage
+        nav.push_page(
+            ActorPickerPage(nav.conn, show_context={"series_id": self.series_id, "name": self.name}),
+            label=f"{self.name} — Cast",
+        )
+
     def handle_open_episodes(self, nav):
         from pages.episode_picker import EpisodePickerPage
         nav.push_page(

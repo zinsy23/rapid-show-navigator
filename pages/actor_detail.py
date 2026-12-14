@@ -7,7 +7,7 @@ from rapid_show_navigator import FuzzyListPage, Page
 
 class ActorDetailPage(FuzzyListPage):
 
-    def __init__(self, conn: sqlite3.Connection, person_id: int, actor_name: str):
+    def __init__(self, conn: sqlite3.Connection, person_id: int, actor_name: str, origin_series_id: int = None):
         super().__init__()
         self.conn = conn
         self.person_id = person_id
@@ -45,11 +45,18 @@ class ActorDetailPage(FuzzyListPage):
             items.append({
                 "label": label,
                 "search": f"{show} {char}",
+                "series_id": series_id,
                 "on_select": make_select(series_id, show, actor_name),
             })
 
         self._rows = rows
         self.set_items(items)
+
+        if origin_series_id is not None:
+            for i, item in enumerate(self.filtered):
+                if item.get("series_id") == origin_series_id:
+                    self.cursor = i
+                    break
 
     def auto_redirect(self, nav):
         """If only one show, jump straight to episodes."""
