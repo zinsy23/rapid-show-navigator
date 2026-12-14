@@ -2,7 +2,7 @@
 
 import sqlite3
 import db
-from rapid_show_navigator import FuzzyListPage, Page
+from rapid_show_navigator import FuzzyListPage, Page, label_for
 
 
 class ActorDetailPage(FuzzyListPage):
@@ -65,9 +65,9 @@ class ActorDetailPage(FuzzyListPage):
             return True
         return False
 
-    def get_status_items(self):
+    def get_status_items(self, prefs):
         return [
-            ("Enter", "Episodes in show"),
-            ("Esc/Ctrl+]", "Back"),
-            ("Ctrl+Q", "Quit"),
+            (label_for(prefs, "select"), "Episodes in show"),
+            (label_for(prefs, "go_back"), "Back"),
+            (label_for(prefs, "quit"), "Quit"),
         ]

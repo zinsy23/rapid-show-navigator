@@ -2,7 +2,7 @@
 
 import sqlite3
 import db
-from rapid_show_navigator import FuzzyListPage
+from rapid_show_navigator import FuzzyListPage, label_for
 
 
 class ActorEpisodesPage(FuzzyListPage):
@@ -45,5 +45,10 @@ class ActorEpisodesPage(FuzzyListPage):
                                origin_series_id=self.series_id)
         nav.push_page(page, label=self.actor_name)
 
-    def get_status_items(self):
-        return [("Ctrl+A", "Actor's shows"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]
+    def get_status_items(self, prefs):
+        return [
+            (label_for(prefs, "select"), "Open episode"),
+            (label_for(prefs, "open_actor_picker"), "Actor's shows"),
+            (label_for(prefs, "go_back"), "Back"),
+            (label_for(prefs, "quit"), "Quit"),
+        ]

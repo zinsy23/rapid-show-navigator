@@ -1,7 +1,7 @@
 """Episode detail page."""
 
 import sqlite3
-from rapid_show_navigator import Page
+from rapid_show_navigator import Page, label_for
 
 
 class EpisodeDetailPage(Page):
@@ -57,9 +57,9 @@ class EpisodeDetailPage(Page):
             label=f"{self.code} Cast",
         )
 
-    def get_status_items(self):
+    def get_status_items(self, prefs):
         return [
-            ("Ctrl+A", "Cast"),
-            ("Esc/Ctrl+]", "Back"),
-            ("Ctrl+Q", "Quit"),
+            (label_for(prefs, "open_actor_picker"), "Cast"),
+            (label_for(prefs, "go_back"), "Back"),
+            (label_for(prefs, "quit"), "Quit"),
         ]

@@ -1,7 +1,7 @@
 """Episode cast list page."""
 
 import sqlite3
-from rapid_show_navigator import FuzzyListPage
+from rapid_show_navigator import FuzzyListPage, label_for
 
 
 class EpisodeCastPage(FuzzyListPage):
@@ -83,5 +83,9 @@ class EpisodeCastPage(FuzzyListPage):
             y += 1
         return Point(x=0, y=y)
 
-    def get_status_items(self):
-        return [("Enter", "Actor detail"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]
+    def get_status_items(self, prefs):
+        return [
+            (label_for(prefs, "select"), "Actor detail"),
+            (label_for(prefs, "go_back"), "Back"),
+            (label_for(prefs, "quit"), "Quit"),
+        ]

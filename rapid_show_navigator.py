@@ -154,11 +154,11 @@ def keys_for(prefs: dict, action: str) -> list[str]:
 
 
 def label_for(prefs: dict, action: str) -> str:
-    """Human-readable label for the first key of an action, for display."""
+    """Human-readable label for all keys of an action, joined by /."""
     keys = keys_for(prefs, action)
     if not keys:
         return "?"
-    return _key_to_label(keys[0])
+    return "/".join(_key_to_label(k) for k in keys)
 
 
 def _key_to_label(key: str) -> str:
@@ -195,7 +195,7 @@ def _fuzzy_match(query: str, text: str) -> bool:
 class Page:
     title: str = ""
 
-    def get_status_items(self) -> list[tuple[str, str]]:
+    def get_status_items(self, prefs: dict) -> list[tuple[str, str]]:
         return []
 
     def handle_select(self, nav: "Navigator"):
@@ -375,8 +375,8 @@ class HomePage(Page):
             lines.append(("class:home.desc", f"  {desc}\n"))
         return lines
 
-    def get_status_items(self):
-        p = self.prefs
+    def get_status_items(self, prefs: dict):
+        p = prefs
         return [
             (label_for(p, "open_show_picker"),  "Shows"),
             (label_for(p, "open_actor_picker"), "Actors"),
@@ -496,7 +496,7 @@ class Navigator:
         return [("class:filter.hint", "")]
 
     def _get_status_text(self):
-        items = list(self._current_page.get_status_items())
+        items = list(self._current_page.get_status_items(self.prefs))
         frags = []
         for i, (key, desc) in enumerate(items):
             if i > 0:

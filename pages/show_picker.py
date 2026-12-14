@@ -1,7 +1,7 @@
 """Show picker page."""
 
 import sqlite3
-from rapid_show_navigator import FuzzyListPage
+from rapid_show_navigator import FuzzyListPage, label_for
 
 
 class ShowPickerPage(FuzzyListPage):
@@ -26,5 +26,9 @@ class ShowPickerPage(FuzzyListPage):
             })
         self.set_items(items)
 
-    def get_status_items(self):
-        return [("Enter", "Open show"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]
+    def get_status_items(self, prefs):
+        return [
+            (label_for(prefs, "select"), "Open show"),
+            (label_for(prefs, "go_back"), "Back"),
+            (label_for(prefs, "quit"), "Quit"),
+        ]
