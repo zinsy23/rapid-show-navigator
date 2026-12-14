@@ -1,0 +1,655 @@
+"""
+Rapid Show Navigator — terminal UI for TV show database exploration.
+"""
+
+import sys
+import json
+from pathlib import Path
+from typing import Optional
+
+from prompt_toolkit import Application
+from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.layout.containers import HSplit, Window
+from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout.layout import Layout
+from prompt_toolkit.styles import Style
+
+# ---------------------------------------------------------------------------
+# Prefs — loaded before anything else so db import path is configurable
+# ---------------------------------------------------------------------------
+
+PREFS_DIR = Path.home() / ".config" / "rapid-show-navigator"
+PREFS_FILE = PREFS_DIR / "prefs.json"
+
+DEFAULT_PREFS: dict = {
+    "db": {
+        # Path to the SQLite database
+        "path": "",
+    },
+    "keyboard_shortcuts": {
+        "open_show_picker": {
+            "description": "Open show fuzzy picker",
+            "category": "Global Navigation",
+            "keys": ["c-o"],
+        },
+        "open_actor_picker": {
+            "description": "Open actor/character fuzzy picker (global) or cast for current page",
+            "category": "Global Navigation",
+            "keys": ["c-a"],
+        },
+        "go_home": {
+            "description": "Go to home screen",
+            "category": "Global Navigation",
+            "keys": ["c-t"],
+        },
+        "go_back": {
+            "description": "Go back one page",
+            "category": "Global Navigation",
+            "keys": ["c-b", "c-]"],
+        },
+        "go_forward": {
+            "description": "Go forward one page",
+            "category": "Global Navigation",
+            "keys": ["c-f"],
+        },
+        "quit": {
+            "description": "Quit application",
+            "category": "Global Navigation",
+            "keys": ["c-q"],
+        },
+        "scroll_down": {
+            "description": "Move cursor down",
+            "category": "List Navigation",
+            "keys": ["j", "down"],
+        },
+        "scroll_up": {
+            "description": "Move cursor up",
+            "category": "List Navigation",
+            "keys": ["k", "up"],
+        },
+        # jump_top: the first single-character key here becomes the gg-prefix key
+        "jump_top": {
+            "description": "Jump to top of list (double-tap first key, or Home)",
+            "category": "List Navigation",
+            "keys": ["g", "home"],
+        },
+        "jump_bottom": {
+            "description": "Jump to bottom of list",
+            "category": "List Navigation",
+            "keys": ["G", "end"],
+        },
+        "select": {
+            "description": "Select focused item",
+            "category": "List Navigation",
+            "keys": ["enter"],
+        },
+        "escape": {
+            "description": "Clear filter or go back",
+            "category": "List Navigation",
+            "keys": ["escape"],
+        },
+    },
+}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    result = json.loads(json.dumps(base))
+    for k, v in override.items():
+        if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+def load_prefs() -> dict:
+    if not PREFS_FILE.exists():
+        return json.loads(json.dumps(DEFAULT_PREFS))
+    try:
+        with open(PREFS_FILE) as f:
+            user = json.load(f)
+        return _deep_merge(DEFAULT_PREFS, user)
+    except Exception:
+        return json.loads(json.dumps(DEFAULT_PREFS))
+
+
+def save_default_prefs():
+    PREFS_DIR.mkdir(parents=True, exist_ok=True)
+    if not PREFS_FILE.exists():
+        with open(PREFS_FILE, "w") as f:
+            json.dump(DEFAULT_PREFS, f, indent=2)
+
+
+def keys_for(prefs: dict, action: str) -> list[str]:
+    return prefs["keyboard_shortcuts"].get(action, {}).get("keys", [])
+
+
+def label_for(prefs: dict, action: str) -> str:
+    """Human-readable label for the first key of an action, for display."""
+    keys = keys_for(prefs, action)
+    if not keys:
+        return "?"
+    return _key_to_label(keys[0])
+
+
+def _key_to_label(key: str) -> str:
+    """Convert a prompt_toolkit key string to a readable label."""
+    _map = {
+        "c-o": "Ctrl+O", "c-a": "Ctrl+A",
+        "c-t": "Ctrl+T", "c-b": "Ctrl+B",
+        "c-]": "Ctrl+]", "c-f": "Ctrl+F",
+        "c-q": "Ctrl+Q", "c-e": "Ctrl+E",
+        "c-x": "Ctrl+X",
+        "enter": "Enter", "escape": "Esc",
+        "backspace": "Bksp", "home": "Home", "end": "End",
+        "up": "↑", "down": "↓",
+    }
+    return _map.get(key, key)
+
+
+import db
+
+# ---------------------------------------------------------------------------
+# Page base classes
+# ---------------------------------------------------------------------------
+
+class Page:
+    title: str = ""
+
+    def get_status_items(self) -> list[tuple[str, str]]:
+        return []
+
+    def handle_select(self, nav: "Navigator"):
+        pass
+
+
+class FuzzyListPage(Page):
+    """Filterable, navigable list page."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+        self.filtered: list[dict] = []
+        self.cursor: int = 0
+        self.filter_text: str = ""
+
+    def set_items(self, items: list[dict]):
+        self.items = items
+        self._apply_filter()
+
+    def _apply_filter(self):
+        q = self.filter_text.lower()
+        if not q:
+            self.filtered = list(self.items)
+        else:
+            self.filtered = [
+                it for it in self.items
+                if q in it.get("search", it.get("label", "")).lower()
+            ]
+        self.cursor = min(self.cursor, max(0, len(self.filtered) - 1))
+
+    def _add_char(self, char: str):
+        self.filter_text += char
+        self._apply_filter()
+
+    def _backspace(self):
+        self.filter_text = self.filter_text[:-1]
+        self._apply_filter()
+
+    def _clear_filter(self):
+        self.filter_text = ""
+        self._apply_filter()
+
+    def move_down(self):
+        if self.filtered:
+            self.cursor = min(self.cursor + 1, len(self.filtered) - 1)
+
+    def move_up(self):
+        if self.filtered:
+            self.cursor = max(self.cursor - 1, 0)
+
+    def jump_top(self):
+        self.cursor = 0
+
+    def jump_bottom(self):
+        self.cursor = max(0, len(self.filtered) - 1)
+
+    def selected_item(self) -> Optional[dict]:
+        if self.filtered and 0 <= self.cursor < len(self.filtered):
+            return self.filtered[self.cursor]
+        return None
+
+    def get_list_lines(self) -> list[tuple[str, str]]:
+        lines = []
+        for i, item in enumerate(self.filtered):
+            label = item.get("label", "")
+            if i == self.cursor:
+                lines.append(("class:list.selected", f" ▶  {label}\n"))
+            else:
+                lines.append(("class:list.item", f"    {label}\n"))
+        if not self.filtered:
+            lines.append(("class:list.empty", "    (no matches)\n"))
+        return lines
+
+    def get_filter_line(self) -> list[tuple[str, str]]:
+        count = f"{len(self.filtered)}/{len(self.items)}"
+        if self.filter_text:
+            return [
+                ("class:filter.prompt", " > "),
+                ("class:filter.text", self.filter_text),
+                ("class:filter.cursor", "█"),
+                ("class:filter.count", f"  {count}"),
+            ]
+        return [
+            ("class:filter.prompt", " > "),
+            ("class:filter.hint", "(type to filter)"),
+            ("class:filter.count", f"  {count}"),
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Home page — key labels derived from prefs
+# ---------------------------------------------------------------------------
+
+class HomePage(Page):
+    title = "Rapid Show Navigator"
+
+    def __init__(self, history: list[str], prefs: dict):
+        self.history = history
+        self.prefs = prefs
+
+    def _shortcut_rows(self) -> list[tuple[str, str]]:
+        p = self.prefs
+        # Derive jump_top display: "gg / Home" if prefix key is single char
+        top_keys = keys_for(p, "jump_top")
+        prefix_key = next((k for k in top_keys if len(k) == 1), None)
+        top_label = (f"{prefix_key}{prefix_key} / {_key_to_label(top_keys[-1])}"
+                     if prefix_key and len(top_keys) > 1
+                     else label_for(p, "jump_top"))
+        bot_label = label_for(p, "jump_bottom")
+
+        down_keys = keys_for(p, "scroll_down")
+        up_keys = keys_for(p, "scroll_up")
+        nav_label = f"{down_keys[0]} / {up_keys[0]}" if down_keys and up_keys else "j / k"
+
+        return [
+            (label_for(p, "open_show_picker"),  "Open show picker"),
+            (label_for(p, "open_actor_picker"), "Open actor/character picker"),
+            (label_for(p, "go_home"),           "Home"),
+            (label_for(p, "go_back"),           "Go back"),
+            (label_for(p, "go_forward"),        "Go forward"),
+            (label_for(p, "quit"),              "Quit"),
+            ("", ""),
+            (nav_label,                         "Move cursor down / up"),
+            (f"{top_label} / {bot_label}",      "Jump to top / bottom"),
+            (label_for(p, "select"),            "Select item"),
+            ("(type)",                          "Filter list in any picker"),
+        ]
+
+    def get_body_lines(self) -> list[tuple[str, str]]:
+        lines: list[tuple[str, str]] = [("class:home.heading", "  Recent\n\n")]
+        if self.history:
+            for entry in self.history[-10:][::-1]:
+                lines.append(("class:list.item", f"    {entry}\n"))
+        else:
+            lines.append(("class:list.empty", "    No history yet.\n"))
+        lines.append(("", "\n"))
+        lines.append(("class:home.heading", "  Shortcuts\n\n"))
+        for key_label, desc in self._shortcut_rows():
+            if not key_label and not desc:
+                lines.append(("", "\n"))
+                continue
+            lines.append(("class:home.key",  f"    {key_label:<18}"))
+            lines.append(("class:home.desc", f"  {desc}\n"))
+        return lines
+
+    def get_status_items(self):
+        p = self.prefs
+        return [
+            (label_for(p, "open_show_picker"),  "Shows"),
+            (label_for(p, "open_actor_picker"), "Actors"),
+            (label_for(p, "quit"),              "Quit"),
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Navigator (application core)
+# ---------------------------------------------------------------------------
+
+class Navigator:
+    def __init__(self, prefs: dict):
+        self.prefs = prefs
+        self.conn = db.get_conn()
+
+        self.page_stack: list[Page] = []
+        self.forward_stack: list[Page] = []
+        self.history_labels: list[str] = []
+
+        self.home = HomePage(self.history_labels, prefs)
+        self._current_page: Page = self.home
+
+        # Double-tap prefix detection: which key triggers gg-style jump_top
+        top_keys = keys_for(prefs, "jump_top")
+        self._prefix_key: Optional[str] = next(
+            (k for k in top_keys if len(k) == 1), None
+        )
+        self._last_key: str = ""
+
+        # All single-character keys bound to any action — excluded from filter input
+        nav_singles = set()
+        for action in prefs["keyboard_shortcuts"]:
+            nav_singles.update(k for k in keys_for(prefs, action) if len(k) == 1)
+        self._nav_singles = nav_singles
+
+        self._build_layout()
+        self._build_keybindings()
+        self.app = Application(
+            layout=self._layout,
+            key_bindings=self._kb,
+            style=APP_STYLE,
+            mouse_support=True,
+            full_screen=True,
+        )
+
+    # ------------------------------------------------------------------
+    # Layout
+    # ------------------------------------------------------------------
+
+    def _build_layout(self):
+        self._layout = Layout(
+            HSplit([
+                Window(
+                    content=FormattedTextControl(self._get_header_text),
+                    height=1,
+                    style="class:header",
+                ),
+                Window(height=1, char="─", style="class:separator"),
+                Window(
+                    content=FormattedTextControl(self._get_body_text),
+                    wrap_lines=False,
+                ),
+                Window(
+                    content=FormattedTextControl(self._get_filter_text),
+                    height=1,
+                    style="class:filter",
+                ),
+                Window(
+                    content=FormattedTextControl(self._get_status_text),
+                    height=1,
+                    style="class:status",
+                ),
+            ])
+        )
+
+    def _get_header_text(self):
+        crumbs = ["Home"]
+        for p in self.page_stack:
+            if p is not self.home:
+                crumbs.append(p.title)
+        if self._current_page is not self.home:
+            crumbs.append(self._current_page.title)
+        return [("class:header.text", f"  {' › '.join(crumbs)}")]
+
+    def _get_body_text(self):
+        page = self._current_page
+        if isinstance(page, FuzzyListPage):
+            return page.get_list_lines()
+        if isinstance(page, HomePage):
+            return page.get_body_lines()
+        return []
+
+    def _get_filter_text(self):
+        page = self._current_page
+        if isinstance(page, FuzzyListPage):
+            return page.get_filter_line()
+        return [("class:filter.hint", "")]
+
+    def _get_status_text(self):
+        p = self.prefs
+        items = list(self._current_page.get_status_items())
+        items += [
+            (label_for(p, "go_back"), "Back"),
+            (label_for(p, "quit"),    "Quit"),
+        ]
+        frags = []
+        for i, (key, desc) in enumerate(items):
+            if i > 0:
+                frags.append(("class:status.sep", " | "))
+            frags.append(("class:status.key", key))
+            frags.append(("class:status.eq", "="))
+            frags.append(("class:status.desc", desc))
+        return frags
+
+    # ------------------------------------------------------------------
+    # Page stack
+    # ------------------------------------------------------------------
+
+    def push_page(self, page: Page, label: Optional[str] = None):
+        self.page_stack.append(self._current_page)
+        self.forward_stack.clear()
+        self._current_page = page
+        if label:
+            self.history_labels.append(label)
+
+    def go_back(self):
+        if self.page_stack:
+            self.forward_stack.append(self._current_page)
+            self._current_page = self.page_stack.pop()
+
+    def go_forward(self):
+        if self.forward_stack:
+            self.page_stack.append(self._current_page)
+            self._current_page = self.forward_stack.pop()
+
+    def go_home(self):
+        if self._current_page is not self.home:
+            self.page_stack.append(self._current_page)
+            self.forward_stack.clear()
+            self._current_page = self.home
+
+    # ------------------------------------------------------------------
+    # Key bindings — driven by prefs
+    # ------------------------------------------------------------------
+
+    def _build_keybindings(self):
+        kb = KeyBindings()
+        p = self.prefs
+
+        def bind(action: str, fn):
+            for key in keys_for(p, action):
+                kb.add(key)(fn)
+
+        def _quit(event):
+            event.app.exit()
+        bind("quit", _quit)
+
+        def _open_shows(event):
+            self._open_show_picker()
+        bind("open_show_picker", _open_shows)
+
+        def _open_actors(event):
+            self._open_actor_picker(show_context=None)
+        bind("open_actor_picker", _open_actors)
+
+        def _home(event):
+            self.go_home()
+        bind("go_home", _home)
+
+        def _back(event):
+            self._handle_escape_or_back()
+        bind("go_back", _back)
+
+        def _fwd(event):
+            self.go_forward()
+        bind("go_forward", _fwd)
+
+        def _escape(event):
+            self._handle_escape_or_back()
+        bind("escape", _escape)
+
+        def _down(event):
+            self._last_key = ""
+            page = self._current_page
+            if isinstance(page, FuzzyListPage):
+                page.move_down()
+        bind("scroll_down", _down)
+
+        def _up(event):
+            self._last_key = ""
+            page = self._current_page
+            if isinstance(page, FuzzyListPage):
+                page.move_up()
+        bind("scroll_up", _up)
+
+        def _jump_bottom(event):
+            self._last_key = ""
+            page = self._current_page
+            if isinstance(page, FuzzyListPage):
+                page.jump_bottom()
+        bind("jump_bottom", _jump_bottom)
+
+        # jump_top: single-char key becomes a double-tap prefix; others bind directly
+        top_keys = keys_for(p, "jump_top")
+        prefix = self._prefix_key
+
+        def _jump_top_direct(event):
+            self._last_key = ""
+            page = self._current_page
+            if isinstance(page, FuzzyListPage):
+                page.jump_top()
+
+        def _prefix_tap(event):
+            if self._last_key == prefix:
+                # Second tap — jump to top
+                self._last_key = ""
+                page = self._current_page
+                if isinstance(page, FuzzyListPage):
+                    page.jump_top()
+            else:
+                self._last_key = prefix
+
+        for key in top_keys:
+            if key == prefix:
+                kb.add(key)(_prefix_tap)
+            else:
+                kb.add(key)(_jump_top_direct)
+
+        def _select(event):
+            self._handle_select()
+        bind("select", _select)
+
+        @kb.add("backspace")
+        def _bs(event):
+            page = self._current_page
+            if isinstance(page, FuzzyListPage):
+                page._backspace()
+
+        # Printable chars → filter (excluding single-key nav bindings)
+        nav = self._nav_singles
+        for char in (
+            "abcdefghijklmnopqrstuvwxyz"
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            "0123456789"
+            " .,'-:!?"
+        ):
+            if char in nav:
+                continue
+
+            def make_handler(c):
+                def handler(event):
+                    page = self._current_page
+                    if isinstance(page, FuzzyListPage):
+                        page._add_char(c)
+                return handler
+            kb.add(char)(make_handler(char))
+
+        self._kb = kb
+
+    # ------------------------------------------------------------------
+    # Actions
+    # ------------------------------------------------------------------
+
+    def _handle_escape_or_back(self):
+        page = self._current_page
+        if isinstance(page, FuzzyListPage) and page.filter_text:
+            page._clear_filter()
+        else:
+            self.go_back()
+
+    def _handle_select(self):
+        page = self._current_page
+        if isinstance(page, FuzzyListPage):
+            item = page.selected_item()
+            if item and "on_select" in item:
+                item["on_select"](self)
+        else:
+            page.handle_select(self)
+
+    # ------------------------------------------------------------------
+    # Page factories (stubs — fleshed out in later commits)
+    # ------------------------------------------------------------------
+
+    def _open_show_picker(self):
+        from pages.show_picker import ShowPickerPage
+        page = ShowPickerPage(self.conn)
+        self.push_page(page, label="Show Picker")
+
+    def _open_actor_picker(self, show_context=None):
+        from pages.actor_picker import ActorPickerPage
+        page = ActorPickerPage(self.conn, show_context=show_context)
+        self.push_page(page, label="Actor Picker")
+
+    def run(self):
+        self.app.run()
+
+
+# ---------------------------------------------------------------------------
+# Styles
+# ---------------------------------------------------------------------------
+
+APP_STYLE = Style.from_dict({
+    "header":           "bg:#1e1e2e fg:#cdd6f4 bold",
+    "header.text":      "bg:#1e1e2e fg:#cdd6f4",
+    "separator":        "fg:#45475a",
+    "filter":           "bg:#181825 fg:#a6adc8",
+    "filter.prompt":    "fg:#89b4fa bold",
+    "filter.text":      "fg:#cdd6f4",
+    "filter.cursor":    "fg:#f38ba8",
+    "filter.hint":      "fg:#45475a",
+    "filter.count":     "fg:#6c7086",
+    "status":           "bg:#181825 fg:#6c7086",
+    "status.key":       "fg:#89b4fa bold",
+    "status.eq":        "fg:#45475a",
+    "status.desc":      "fg:#a6adc8",
+    "status.sep":       "fg:#313244",
+    "list.selected":    "bg:#313244 fg:#cdd6f4 bold",
+    "list.item":        "fg:#a6adc8",
+    "list.empty":       "fg:#45475a italic",
+    "home.heading":     "fg:#89b4fa bold",
+    "home.key":         "fg:#a6e3a1 bold",
+    "home.desc":        "fg:#a6adc8",
+})
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def main():
+    save_default_prefs()
+    prefs = load_prefs()
+
+    db_path = prefs["db"].get("path", "")
+    if not db_path:
+        print("Error: db.path is not set in prefs.json", file=sys.stderr)
+        print(f"Edit {PREFS_FILE} and set db.path to your tvshows.db location.", file=sys.stderr)
+        sys.exit(1)
+
+    db.DB_PATH = Path(db_path)
+
+    nav = Navigator(prefs)
+    nav.run()
+
+
+if __name__ == "__main__":
+    main()
