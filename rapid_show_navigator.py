@@ -444,6 +444,8 @@ class Navigator:
         self.forward_stack.clear()
         self._current_page = page
         if label:
+            if label in self.history_labels:
+                self.history_labels.remove(label)
             self.history_labels.append(label)
         self._navigate()
 
