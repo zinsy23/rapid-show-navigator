@@ -45,5 +45,12 @@ class EpisodePickerPage(FuzzyListPage):
             })
         self.set_items(items)
 
+    def handle_open_actors(self, nav):
+        from pages.actor_picker import ActorPickerPage
+        nav.push_page(
+            ActorPickerPage(nav.conn, show_context={"series_id": self.series_id, "name": self.show_name}),
+            label=f"{self.show_name} — Cast",
+        )
+
     def get_status_items(self):
-        return [("Enter", "Open episode"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]
+        return [("Enter", "Open episode"), ("Ctrl+A", "Cast"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]
