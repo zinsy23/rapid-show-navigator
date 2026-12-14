@@ -49,6 +49,5 @@ class ActorEpisodesPage(FuzzyListPage):
         return [
             (label_for(prefs, "select"), "Open episode"),
             (label_for(prefs, "open_actor_picker"), "Actor's shows"),
-            (label_for(prefs, "go_back"), "Back"),
             (label_for(prefs, "quit"), "Quit"),
         ]

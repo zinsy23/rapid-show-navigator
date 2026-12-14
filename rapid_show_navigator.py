@@ -154,11 +154,11 @@ def keys_for(prefs: dict, action: str) -> list[str]:
 
 
 def label_for(prefs: dict, action: str) -> str:
-    """Human-readable label for all keys of an action, joined by /."""
+    """Human-readable label for all keys of an action, joined by ' / '."""
     keys = keys_for(prefs, action)
     if not keys:
         return "?"
-    return "/".join(_key_to_label(k) for k in keys)
+    return " / ".join(_key_to_label(k) for k in keys)
 
 
 def _key_to_label(key: str) -> str:
@@ -168,12 +168,20 @@ def _key_to_label(key: str) -> str:
         "c-t": "Ctrl+T", "c-b": "Ctrl+B",
         "c-]": "Ctrl+]", "c-f": "Ctrl+F",
         "c-q": "Ctrl+Q", "c-e": "Ctrl+E",
-        "c-x": "Ctrl+X",
+        "c-x": "Ctrl+X", "c-d": "Ctrl+D",
+        "c-u": "Ctrl+U",
         "enter": "Enter", "escape": "Esc",
         "backspace": "Bksp", "home": "Home", "end": "End",
         "up": "↑", "down": "↓",
+        "/": "/ (slash)",
     }
-    return _map.get(key, key)
+    if key in _map:
+        return _map[key]
+    if len(key) == 1:
+        return key  # single printable char — show as-is
+    if key.startswith("c-") and len(key) == 3:
+        return f"Ctrl+{key[2].upper()}"
+    return key
 
 
 import shutil
@@ -344,6 +352,11 @@ class HomePage(Page):
         up_keys = keys_for(p, "scroll_up")
         nav_label = f"{down_keys[0]} / {up_keys[0]}" if down_keys and up_keys else "j / k"
 
+        filter_keys = keys_for(p, "enter_filter")
+        filter_label = label_for(p, "enter_filter") if filter_keys else "/"
+        half_down = label_for(p, "half_page_down")
+        half_up = label_for(p, "half_page_up")
+
         return [
             (label_for(p, "open_show_picker"),  "Open show picker"),
             (label_for(p, "open_actor_picker"), "Open actor/character picker"),
@@ -354,8 +367,12 @@ class HomePage(Page):
             ("", ""),
             (nav_label,                         "Move cursor down / up"),
             (f"{top_label} / {bot_label}",      "Jump to top / bottom"),
+            (f"{half_down} / {half_up}",        "Half page down / up"),
             (label_for(p, "select"),            "Select item"),
-            ("(type)",                          "Filter list in any picker"),
+            ("", ""),
+            (filter_label,                      "Enter filter mode"),
+            (label_for(p, "escape"),            "Exit filter / go back"),
+            (f"{half_up} (in filter)",          "Clear filter text"),
         ]
 
     def get_body_lines(self) -> list[tuple[str, str]]:
@@ -376,11 +393,10 @@ class HomePage(Page):
         return lines
 
     def get_status_items(self, prefs: dict):
-        p = prefs
         return [
-            (label_for(p, "open_show_picker"),  "Shows"),
-            (label_for(p, "open_actor_picker"), "Actors"),
-            (label_for(p, "quit"),              "Quit"),
+            (label_for(prefs, "open_show_picker"),  "Shows"),
+            (label_for(prefs, "open_actor_picker"), "Actors"),
+            (label_for(prefs, "quit"),              "Quit"),
         ]
 
 
@@ -496,7 +512,15 @@ class Navigator:
         return [("class:filter.hint", "")]
 
     def _get_status_text(self):
-        items = list(self._current_page.get_status_items(self.prefs))
+        page_items = list(self._current_page.get_status_items(self.prefs))
+        # Pull quit off the end if present, re-append after back/forward
+        quit_items = [(k, d) for k, d in page_items if d == "Quit"]
+        other_items = [(k, d) for k, d in page_items if d != "Quit"]
+        items = other_items
+        items.append((label_for(self.prefs, "go_back"), "Back"))
+        if self.forward_stack:
+            items.append((label_for(self.prefs, "go_forward"), "Forward"))
+        items.extend(quit_items)
         frags = []
         for i, (key, desc) in enumerate(items):
             if i > 0:

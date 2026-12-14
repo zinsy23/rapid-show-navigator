@@ -60,6 +60,5 @@ class EpisodeDetailPage(Page):
     def get_status_items(self, prefs):
         return [
             (label_for(prefs, "open_actor_picker"), "Cast"),
-            (label_for(prefs, "go_back"), "Back"),
             (label_for(prefs, "quit"), "Quit"),
         ]

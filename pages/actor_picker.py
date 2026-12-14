@@ -64,6 +64,5 @@ class ActorPickerPage(FuzzyListPage):
     def get_status_items(self, prefs):
         return [
             (label_for(prefs, "select"), "Open actor"),
-            (label_for(prefs, "go_back"), "Back"),
             (label_for(prefs, "quit"), "Quit"),
         ]

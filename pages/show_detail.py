@@ -57,6 +57,5 @@ class ShowDetailPage(Page):
         return [
             (label_for(prefs, "open_episodes"), "Episodes"),
             (label_for(prefs, "open_actor_picker"), "Cast"),
-            (label_for(prefs, "go_back"), "Back"),
             (label_for(prefs, "quit"), "Quit"),
         ]
