@@ -202,7 +202,7 @@ def cross_show_shared_actors(conn: sqlite3.Connection,
     """Actors who appear in both indexed shows."""
     return conn.execute(
         """
-        SELECT a.actor_name, a.character_name AS char_a, a.episode_count AS eps_a,
+        SELECT a.person_id, a.actor_name, a.character_name AS char_a, a.episode_count AS eps_a,
                b.character_name AS char_b, b.episode_count AS eps_b
         FROM cast a
         JOIN cast b ON a.person_id = b.person_id

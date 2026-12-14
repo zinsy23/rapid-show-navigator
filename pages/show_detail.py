@@ -46,6 +46,33 @@ class ShowDetailPage(Page):
             label=f"{self.name} — Cast",
         )
 
+    def handle_open_collab(self, nav):
+        from pages.show_picker import ShowPickerPage
+
+        origin_id = self.series_id
+        origin_name = self.name
+
+        class CollabShowPicker(ShowPickerPage):
+            title = f"Pick second show to compare with {origin_name}"
+
+            def __init__(self, conn):
+                super().__init__(conn)
+                # Rewrite on_select for each item to open CollabPage
+                for item in self.items:
+                    sid = item["series_id"]
+                    sname = item["label"]
+                    def make_select(b_id, b_name):
+                        def on_select(nav2):
+                            from pages.collab import CollabPage
+                            nav2.push_page(
+                                CollabPage(nav2.conn, origin_id, origin_name, b_id, b_name),
+                                label=f"{origin_name} × {b_name}",
+                            )
+                        return on_select
+                    item["on_select"] = make_select(sid, sname)
+
+        nav.push_page(CollabShowPicker(nav.conn), label=f"Compare with {self.name}")
+
     def handle_open_episodes(self, nav):
         from pages.episode_picker import EpisodePickerPage
         nav.push_page(
@@ -57,5 +84,6 @@ class ShowDetailPage(Page):
         return [
             (label_for(prefs, "open_episodes"), "Episodes"),
             (label_for(prefs, "open_actor_picker"), "Cast"),
+            (label_for(prefs, "open_collab"), "Compare shows"),
             (label_for(prefs, "quit"), "Quit"),
         ]
