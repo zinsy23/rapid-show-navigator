@@ -649,7 +649,11 @@ class Navigator:
 
         def _half_page_up(event):
             page = self._current_page
-            if hasattr(page, 'half_page_up'):
+            if hasattr(page, 'filter_mode') and page.filter_mode:
+                if hasattr(page, '_clear_filter'):
+                    page.filter_text = ""
+                    page._apply_filter()
+            elif hasattr(page, 'half_page_up'):
                 h = max(shutil.get_terminal_size().lines - 4, 4)
                 step = h // 2
                 win = next((w for w in self._layout.find_all_windows() if w.content is self._body_control), None)
