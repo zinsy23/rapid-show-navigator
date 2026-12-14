@@ -14,4 +14,4 @@ class ShowPickerPage(FuzzyListPage):
         self.set_items([{"label": name, "search": name} for name in names])
 
     def get_status_items(self):
-        return [("Enter", "Open show"), ("Esc", "Back")]
+        return [("Enter", "Open show"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]

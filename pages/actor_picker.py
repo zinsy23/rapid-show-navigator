@@ -34,4 +34,4 @@ class ActorPickerPage(FuzzyListPage):
         self.set_items(items)
 
     def get_status_items(self):
-        return [("Enter", "Open actor"), ("Esc", "Back")]
+        return [("Enter", "Open actor"), ("Esc/Ctrl+]", "Back"), ("Ctrl+Q", "Quit")]

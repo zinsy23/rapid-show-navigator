@@ -418,12 +418,7 @@ class Navigator:
         return [("class:filter.hint", "")]
 
     def _get_status_text(self):
-        p = self.prefs
         items = list(self._current_page.get_status_items())
-        items += [
-            (label_for(p, "go_back"), "Back"),
-            (label_for(p, "quit"),    "Quit"),
-        ]
         frags = []
         for i, (key, desc) in enumerate(items):
             if i > 0:
