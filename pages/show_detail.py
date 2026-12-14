@@ -1,0 +1,48 @@
+"""Show detail page."""
+
+import sqlite3
+from rapid_show_navigator import Page
+
+
+class ShowDetailPage(Page):
+
+    def __init__(self, conn: sqlite3.Connection, series_id: int, name: str):
+        self.conn = conn
+        self.series_id = series_id
+        self.name = name
+        self.title = name
+
+        row = conn.execute(
+            "SELECT number_of_seasons FROM shows WHERE series_id=?", (series_id,)
+        ).fetchone()
+        self.number_of_seasons = row["number_of_seasons"] if row else "?"
+
+        self._cast = conn.execute(
+            "SELECT actor_name, character_name, episode_count "
+            "FROM cast WHERE series_id=? ORDER BY episode_count DESC, actor_name",
+            (series_id,)
+        ).fetchall()
+
+    def get_body_lines(self):
+        lines = [
+            ("class:home.heading", f"  {self.name}\n"),
+            ("class:list.item",    f"    Seasons: {self.number_of_seasons}\n"),
+            ("", "\n"),
+            ("class:home.heading", "  Cast\n\n"),
+        ]
+        for r in self._cast:
+            char = r["character_name"] or ""
+            eps = r["episode_count"] or 0
+            label = f"{r['actor_name']:<30}  {char:<25}  {eps} ep{'s' if eps != 1 else ''}"
+            lines.append(("class:list.item", f"    {label}\n"))
+        if not self._cast:
+            lines.append(("class:list.empty", "    No cast data.\n"))
+        return lines
+
+    def get_status_items(self):
+        return [
+            ("Ctrl+E", "Episodes"),
+            ("Ctrl+A", "Cast"),
+            ("Esc/Ctrl+]", "Back"),
+            ("Ctrl+Q", "Quit"),
+        ]
