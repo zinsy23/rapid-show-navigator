@@ -345,12 +345,7 @@ class HomePage(Page):
 
     def _shortcut_rows(self) -> list[tuple[str, str]]:
         p = self.prefs
-        # Derive jump_top display: "gg / Home" if prefix key is single char
-        top_keys = keys_for(p, "jump_top")
-        prefix_key = next((k for k in top_keys if len(k) == 1), None)
-        top_label = (f"{prefix_key}{prefix_key} / {_key_to_label(top_keys[-1])}"
-                     if prefix_key and len(top_keys) > 1
-                     else label_for(p, "jump_top"))
+        top_label = label_for(p, "jump_top")
         bot_label = label_for(p, "jump_bottom")
 
         down_keys = keys_for(p, "scroll_down")
@@ -421,11 +416,6 @@ class Navigator:
         self.home = HomePage(self.history_labels, prefs)
         self._current_page: Page = self.home
 
-        # Double-tap prefix detection: which key triggers gg-style jump_top
-        top_keys = keys_for(prefs, "jump_top")
-        self._prefix_key: Optional[str] = next(
-            (k for k in top_keys if len(k) == 1), None
-        )
         self._last_key: str = ""
         self._scroll_override: Optional[int] = None
 
@@ -698,34 +688,21 @@ class Navigator:
             event.app.invalidate()
         bind("half_page_up", _half_page_up)
 
-        # jump_top: single-char key becomes a double-tap prefix; others bind directly
         top_keys = keys_for(p, "jump_top")
-        prefix = self._prefix_key
 
-        def _jump_top_direct(event):
-            self._last_key = ""
+        def _jump_top(event):
             page = self._current_page
-            if hasattr(page, 'get_list_lines'):
-                page.jump_top()
-            event.app.invalidate()
-
-        def _prefix_tap(event):
-            page = self._current_page
-            if _in_filter(page):
-                page._add_char(prefix)
-            elif self._last_key == prefix:
+            key = event.key_sequence[-1].key
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+            else:
                 self._last_key = ""
                 if hasattr(page, 'get_list_lines'):
                     page.jump_top()
-            else:
-                self._last_key = prefix
             event.app.invalidate()
 
         for key in top_keys:
-            if key == prefix:
-                kb.add(key)(_prefix_tap)
-            else:
-                kb.add(key)(_jump_top_direct)
+            kb.add(key)(_jump_top)
 
         def _select(event):
             self._handle_select()
