@@ -575,6 +575,19 @@ class Navigator:
             for key in keys_for(p, action):
                 kb.add(key)(fn)
 
+        def _in_filter(page) -> bool:
+            return hasattr(page, 'filter_mode') and page.filter_mode
+
+        def _type_if_filter(event) -> bool:
+            """If in filter mode and key is a single char, type it. Returns True if consumed."""
+            key = event.key_sequence[-1].key
+            page = self._current_page
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+                event.app.invalidate()
+                return True
+            return False
+
         def _quit(event):
             event.app.exit()
         bind("quit", _quit)
@@ -606,23 +619,15 @@ class Navigator:
         bind("go_home", _home)
 
         def _back(event):
-            key = event.key_sequence[-1].key
-            page = self._current_page
-            if _in_filter(page) and len(key) == 1:
-                page._add_char(key)
-            else:
+            if not _type_if_filter(event):
                 self._handle_escape_or_back()
-            event.app.invalidate()
+                event.app.invalidate()
         bind("go_back", _back)
 
         def _fwd(event):
-            key = event.key_sequence[-1].key
-            page = self._current_page
-            if _in_filter(page) and len(key) == 1:
-                page._add_char(key)
-            else:
+            if not _type_if_filter(event):
                 self.go_forward()
-            event.app.invalidate()
+                event.app.invalidate()
         bind("go_forward", _fwd)
 
         def _escape(event):
@@ -630,45 +635,33 @@ class Navigator:
             event.app.invalidate()
         bind("escape", _escape)
 
-        def _in_filter(page) -> bool:
-            return hasattr(page, 'filter_mode') and page.filter_mode
-
         def _down(event):
-            page = self._current_page
-            key = event.key_sequence[-1].key
-            if _in_filter(page) and len(key) == 1:
-                page._add_char(key)
-            else:
+            if not _type_if_filter(event):
+                page = self._current_page
                 self._last_key = ""
                 self._scroll_override = None
                 if hasattr(page, 'get_list_lines'):
                     page.move_down()
-            event.app.invalidate()
+                event.app.invalidate()
         bind("scroll_down", _down)
 
         def _up(event):
-            page = self._current_page
-            key = event.key_sequence[-1].key
-            if _in_filter(page) and len(key) == 1:
-                page._add_char(key)
-            else:
+            if not _type_if_filter(event):
+                page = self._current_page
                 self._last_key = ""
                 self._scroll_override = None
                 if hasattr(page, 'get_list_lines'):
                     page.move_up()
-            event.app.invalidate()
+                event.app.invalidate()
         bind("scroll_up", _up)
 
         def _jump_bottom(event):
-            page = self._current_page
-            key = event.key_sequence[-1].key
-            if _in_filter(page) and len(key) == 1:
-                page._add_char(key)
-            else:
+            if not _type_if_filter(event):
+                page = self._current_page
                 self._last_key = ""
                 if hasattr(page, 'get_list_lines'):
                     page.jump_bottom()
-            event.app.invalidate()
+                event.app.invalidate()
         bind("jump_bottom", _jump_bottom)
 
         def _half_page_down(event):
@@ -702,15 +695,12 @@ class Navigator:
         top_keys = keys_for(p, "jump_top")
 
         def _jump_top(event):
-            page = self._current_page
-            key = event.key_sequence[-1].key
-            if _in_filter(page) and len(key) == 1:
-                page._add_char(key)
-            else:
+            if not _type_if_filter(event):
+                page = self._current_page
                 self._last_key = ""
                 if hasattr(page, 'get_list_lines'):
                     page.jump_top()
-            event.app.invalidate()
+                event.app.invalidate()
 
         for key in top_keys:
             kb.add(key)(_jump_top)
@@ -748,15 +738,11 @@ class Navigator:
             event.app.invalidate()
 
         def _enter_filter(event):
-            page = self._current_page
-            if hasattr(page, 'filter_mode'):
-                if page.filter_mode:
-                    key = event.key_sequence[-1].key
-                    if len(key) == 1:
-                        page._add_char(key)
-                else:
+            if not _type_if_filter(event):
+                page = self._current_page
+                if hasattr(page, 'filter_mode'):
                     page._enter_filter_mode()
-            event.app.invalidate()
+                event.app.invalidate()
         bind("enter_filter", _enter_filter)
 
         # Printable chars → filter only when in filter mode
