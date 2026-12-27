@@ -2,7 +2,7 @@
 
 import sqlite3
 import db
-from rapid_show_navigator import FuzzyListPage, Page, label_for
+from rapid_show_navigator import FuzzyListPage, label_for
 
 
 class ActorDetailPage(FuzzyListPage):
