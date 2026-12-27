@@ -606,12 +606,23 @@ class Navigator:
         bind("go_home", _home)
 
         def _back(event):
-            self._handle_escape_or_back()
+            key = event.key_sequence[-1].key
+            page = self._current_page
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+            else:
+                self._handle_escape_or_back()
             event.app.invalidate()
         bind("go_back", _back)
 
         def _fwd(event):
-            self.go_forward()
+            key = event.key_sequence[-1].key
+            page = self._current_page
+            if _in_filter(page) and len(key) == 1:
+                page._add_char(key)
+            else:
+                self.go_forward()
+            event.app.invalidate()
         bind("go_forward", _fwd)
 
         def _escape(event):
@@ -754,22 +765,16 @@ class Navigator:
         for action in p["keyboard_shortcuts"]:
             nav_singles.update(k for k in keys_for(p, action) if len(k) == 1)
 
-        for char in (
-            "abcdefghijklmnopqrstuvwxyz"
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            "0123456789"
-            " .,'-:!?"
-        ):
-            if char in nav_singles:
-                continue
-            def make_handler(c):
-                def handler(event):
-                    page = self._current_page
-                    if hasattr(page, 'filter_mode') and page.filter_mode:
-                        page._add_char(c)
-                    event.app.invalidate()
-                return handler
-            kb.add(char)(make_handler(char))
+        from prompt_toolkit.keys import Keys
+
+        @kb.add(Keys.Any)
+        def _any_key(event):
+            key = event.key_sequence[-1].key
+            if len(key) == 1 and key not in nav_singles:
+                page = self._current_page
+                if hasattr(page, 'filter_mode') and page.filter_mode:
+                    page._add_char(key)
+            event.app.invalidate()
 
         self._kb = kb
 
